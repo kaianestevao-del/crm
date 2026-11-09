@@ -4,7 +4,7 @@ import { Role } from "@crm/shared";
 import { prisma } from "../../prisma";
 import { HttpError } from "../../utils/httpError";
 import { ORIGIN_TAGS_PT, OBJECTIVE_TAGS_PT } from "@crm/shared";
-import { AiError, buildSystemPrompt, findActivationKeyword, generateAiReply } from "@crm/ai";
+import { AiError, buildConversationContext, buildSystemPrompt, findActivationKeyword, generateAiReply } from "@crm/ai";
 
 // The whole AI tab is OWNER/ADMIN only — it holds the API key and the rules the assistant
 // follows when talking to patients.
@@ -240,7 +240,10 @@ export async function simulateAiReply(req: Request, res: Response) {
   const systemPrompt = buildSystemPrompt(org.name, org.aiPrompt, plans, links, activeSchedulingUrl(org), [...OBJECTIVE_TAGS_PT]);
   let reply;
   try {
-    reply = await generateAiReply(org.anthropicApiKey, systemPrompt, turns);
+    // Same per-conversation block as the worker (current date and time), so dated promotions behave
+    // in the simulator exactly as they will on WhatsApp.
+    const context = buildConversationContext({ contactName: null, objective: null, expiredPatient: false });
+    reply = await generateAiReply(org.anthropicApiKey, systemPrompt, turns, context);
   } catch (err) {
     if (err instanceof AiError) throw new HttpError(err.status, err.code);
     throw err;
