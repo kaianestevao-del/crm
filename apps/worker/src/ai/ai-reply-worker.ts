@@ -2,8 +2,10 @@ import { Queue, Worker } from "bullmq";
 import { getPrismaClient, Message } from "@crm/db";
 import {
   QUEUE_AI_REPLIES,
+  QUEUE_AI_FOLLOW_UPS,
   QUEUE_OUTBOUND_MESSAGES,
   AiReplyJob,
+  AiFollowUpJob,
   OutboundMessageSequenceJob,
   MessageDirection,
   MessageStatus,
@@ -20,7 +22,10 @@ import {
   buildSystemPrompt,
   findActivationKeyword,
   findUnknownUrl,
+  followUpAt,
+  followUpTurn,
   generateAiReply,
+  isBusinessHours,
 } from "@crm/ai";
 import { createRedisClient } from "../redis";
 import { publishRealtimeEvent } from "../pubsub";
@@ -30,6 +35,7 @@ import { hasActiveFlowRun } from "../flows/flow-inbound";
 const prisma = getPrismaClient();
 
 const aiRepliesQueue = new Queue<AiReplyJob>(QUEUE_AI_REPLIES, { connection: createRedisClient() });
+const aiFollowUpsQueue = new Queue<AiFollowUpJob>(QUEUE_AI_FOLLOW_UPS, { connection: createRedisClient() });
 const outboundMessagesQueue = new Queue<OutboundMessageSequenceJob>(QUEUE_OUTBOUND_MESSAGES, { connection: createRedisClient() });
 
 // Guard rails — the assistant must never run away with a conversation:
@@ -171,12 +177,7 @@ async function processAiReply(job: AiReplyJob) {
   // A Funil flow started after this reply was scheduled — the flow has the conversation now.
   if (await hasActiveFlowRun(conversationId)) return;
 
-  const deal = await prisma.deal.findFirst({
-    where: { organizationId, contactId: conversation.contactId },
-    orderBy: { createdAt: "desc" },
-    include: { stage: true },
-  });
-  const expiredPatient = deal?.stage.role === "LOST_PATIENT";
+  const expiredPatient = await isExpiredPatient(organizationId, conversation.contactId);
 
   const repliesToday = await prisma.message.count({
     where: { conversationId, sentByAi: true, createdAt: { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) } },
@@ -186,27 +187,7 @@ async function processAiReply(job: AiReplyJob) {
     return;
   }
 
-  const history = await prisma.message.findMany({
-    where: { conversationId, revokedAt: null },
-    orderBy: { createdAt: "desc" },
-    take: HISTORY_LIMIT,
-  });
-  const turns: AiTurn[] = history
-    .reverse()
-    .map((m) => ({ role: m.direction === MessageDirection.INBOUND ? ("customer" as const) : ("assistant" as const), text: turnText(m) }))
-    .filter((t) => t.text);
-
-  const [plans, links] = await Promise.all([
-    prisma.aiPlan.findMany({ where: { organizationId }, orderBy: { order: "asc" } }),
-    prisma.aiLink.findMany({ where: { organizationId }, orderBy: { order: "asc" } }),
-  ]);
-  const schedulingUrl = org.aiSchedulingEnabled && org.aiSchedulingUrl?.trim() ? org.aiSchedulingUrl.trim() : null;
-  const systemPrompt = buildSystemPrompt(org.name, org.aiPrompt, plans, links, schedulingUrl, [...OBJECTIVE_TAGS_PT]);
-  const context = buildConversationContext({
-    contactName: conversation.contact.name,
-    objective: conversation.contact.objective,
-    expiredPatient,
-  });
+  const { turns, systemPrompt, context, allowed } = await loadAiInputs(org, conversation, expiredPatient);
 
   let reply;
   try {
@@ -221,10 +202,10 @@ async function processAiReply(job: AiReplyJob) {
   let blocked: string | null = null;
   if (!reply.reply && !reply.handoff) blocked = "A IA gerou uma resposta vazia.";
   else if (reply.reply.length > MAX_REPLY_CHARS) blocked = "A IA gerou uma resposta longa demais.";
-  else if (findUnknownUrl(reply.reply, allowedUrls(plans, links, schedulingUrl))) blocked = "A IA tentou enviar um link que não está cadastrado.";
+  else if (findUnknownUrl(reply.reply, allowed)) blocked = "A IA tentou enviar um link que não está cadastrado.";
   if (blocked) {
     console.error("ai_reply_blocked", { conversationId, blocked, reply: reply.reply });
-    await handOff(organizationId, conversationId, conversation.contactId, blocked);
+    await handOff(organizationId, conversationId, conversation.contactId, blocked, reply.summary);
     return;
   }
 
@@ -239,7 +220,8 @@ async function processAiReply(job: AiReplyJob) {
   // whatever she adds.
   if (await waitForTyping(job, conversation.whatsappSessionId, conversation.contact.waJid)) return;
 
-  if (reply.messages.length) await sendAiMessages(organizationId, conversation, reply.messages);
+  const lastSentId = reply.messages.length ? await sendAiMessages(organizationId, conversation, reply.messages) : null;
+  if (lastSentId && !reply.handoff && reply.followUp) await scheduleFollowUp(organizationId, conversationId, lastSentId);
 
   if (reply.objective && reply.objective !== conversation.contact.objective) {
     await prisma.contact.update({ where: { id: conversation.contactId }, data: { objective: reply.objective.slice(0, 200) } });
@@ -254,7 +236,118 @@ async function processAiReply(job: AiReplyJob) {
     console.error("ai_advance_deal_failed", err),
   );
 
-  if (reply.handoff) await handOff(organizationId, conversationId, conversation.contactId, reply.handoffReason || "A IA transferiu a conversa.");
+  if (reply.handoff)
+    await handOff(organizationId, conversationId, conversation.contactId, reply.handoffReason || "A IA transferiu a conversa.", reply.summary);
+}
+
+// Everything the assistant reads for one conversation: its history, the org's system prompt
+// and the per-conversation context — shared by replies and follow-ups.
+async function loadAiInputs(
+  org: { id: string; name: string; aiPrompt: string; aiSchedulingEnabled: boolean; aiSchedulingUrl: string | null },
+  conversation: { id: string; contact: { name: string | null; objective: string | null } },
+  expiredPatient: boolean,
+) {
+  const history = await prisma.message.findMany({
+    where: { conversationId: conversation.id, revokedAt: null },
+    orderBy: { createdAt: "desc" },
+    take: HISTORY_LIMIT,
+  });
+  const turns: AiTurn[] = history
+    .reverse()
+    .map((m) => ({ role: m.direction === MessageDirection.INBOUND ? ("customer" as const) : ("assistant" as const), text: turnText(m) }))
+    .filter((t) => t.text);
+
+  const [plans, links] = await Promise.all([
+    prisma.aiPlan.findMany({ where: { organizationId: org.id }, orderBy: { order: "asc" } }),
+    prisma.aiLink.findMany({ where: { organizationId: org.id }, orderBy: { order: "asc" } }),
+  ]);
+  const schedulingUrl = org.aiSchedulingEnabled && org.aiSchedulingUrl?.trim() ? org.aiSchedulingUrl.trim() : null;
+  const systemPrompt = buildSystemPrompt(org.name, org.aiPrompt, plans, links, schedulingUrl, [...OBJECTIVE_TAGS_PT]);
+  const context = buildConversationContext({
+    contactName: conversation.contact.name,
+    objective: conversation.contact.objective,
+    expiredPatient,
+  });
+  return { turns, systemPrompt, context, allowed: allowedUrls(plans, links, schedulingUrl) };
+}
+
+async function isExpiredPatient(organizationId: string, contactId: string) {
+  const deal = await prisma.deal.findFirst({
+    where: { organizationId, contactId },
+    orderBy: { createdAt: "desc" },
+    include: { stage: true },
+  });
+  return deal?.stage.role === "LOST_PATIENT";
+}
+
+// One follow-up per silence: scheduled after each AI reply at the time followUpAt picks (inside
+// her 24h window and business hours). Any later message — hers, an attendant's — makes it a no-op.
+async function scheduleFollowUp(organizationId: string, conversationId: string, messageId: string) {
+  const lastInbound = await prisma.message.findFirst({
+    where: { conversationId, direction: MessageDirection.INBOUND },
+    orderBy: { createdAt: "desc" },
+    select: { createdAt: true },
+  });
+  if (!lastInbound) return;
+  const at = followUpAt(lastInbound.createdAt, new Date());
+  if (!at) return;
+  await aiFollowUpsQueue.add(
+    "follow-up",
+    { organizationId, conversationId, messageId },
+    { delay: at.getTime() - Date.now(), jobId: `followup-${messageId}`, removeOnComplete: true, removeOnFail: 200 },
+  );
+}
+
+async function processFollowUp(job: AiFollowUpJob) {
+  const { organizationId, conversationId, messageId } = job;
+  const latest = await prisma.message.findFirst({ where: { conversationId }, orderBy: { createdAt: "desc" }, select: { id: true } });
+  if (latest?.id !== messageId) return; // she answered, or someone else wrote
+
+  const conversation = await prisma.conversation.findUnique({ where: { id: conversationId }, include: { contact: true } });
+  if (!conversation || conversation.aiEnabled !== true) return;
+  const org = await prisma.organization.findUniqueOrThrow({ where: { id: organizationId } });
+  if (!org.aiEnabled || !org.anthropicApiKey) return;
+  if (await hasActiveFlowRun(conversationId)) return;
+
+  // Safety net: the job could fire late (worker restart) — never outside business hours or the window.
+  const lastInbound = await prisma.message.findFirst({
+    where: { conversationId, direction: MessageDirection.INBOUND },
+    orderBy: { createdAt: "desc" },
+    select: { createdAt: true },
+  });
+  const now = new Date();
+  if (!lastInbound || !isBusinessHours(now) || now.getTime() - lastInbound.createdAt.getTime() > 23.5 * 60 * 60 * 1000) return;
+
+  const expiredPatient = await isExpiredPatient(organizationId, conversation.contactId);
+  const { turns, systemPrompt, context, allowed } = await loadAiInputs(org, conversation, expiredPatient);
+  const hours = Math.max(1, Math.round((now.getTime() - lastInbound.createdAt.getTime()) / 3_600_000));
+
+  let reply;
+  try {
+    reply = await generateAiReply(org.anthropicApiKey, systemPrompt, [...turns, followUpTurn(hours)], context);
+  } catch (err) {
+    console.error("ai_follow_up_failed", { conversationId, error: err instanceof AiError ? err.code : err });
+    return;
+  }
+  // A follow-up is a nudge, not a new turn: one message, or nothing if anything looks off.
+  const text = reply.messages[0];
+  if (reply.handoff || !text || text.length > MAX_REPLY_CHARS || findUnknownUrl(text, allowed)) {
+    console.error("ai_follow_up_skipped", { conversationId, reply: reply.reply, handoff: reply.handoff });
+    return;
+  }
+  const still = await prisma.message.findFirst({ where: { conversationId }, orderBy: { createdAt: "desc" }, select: { id: true } });
+  if (still?.id !== messageId) return;
+  await sendAiMessages(organizationId, conversation, [text]);
+}
+
+export function createAiFollowUpWorker() {
+  return new Worker<AiFollowUpJob>(
+    QUEUE_AI_FOLLOW_UPS,
+    async (job) => {
+      await processFollowUp(job.data);
+    },
+    { connection: createRedisClient(), concurrency: 5 },
+  );
 }
 
 // Records each short message and sends them as one sequence job, so they reach the customer in
@@ -263,7 +356,7 @@ async function sendAiMessages(
   organizationId: string,
   conversation: { id: string; whatsappSessionId: string; contact: { waJid: string } },
   texts: string[],
-) {
+): Promise<string | null> {
   // Cloud API shows "digitando…" against her last message.
   const lastInbound = await prisma.message.findFirst({
     where: { conversationId: conversation.id, direction: MessageDirection.INBOUND, waMessageId: { not: null } },
@@ -302,16 +395,17 @@ async function sendAiMessages(
     delayMs: BETWEEN_MESSAGES_MS,
     steps,
   });
+  return steps[steps.length - 1]?.messageId ?? null;
 }
 
 // Switches the assistant off for this conversation and leaves the reason as a note on the contact,
 // with the conversation marked unread so the team sees it.
-async function handOff(organizationId: string, conversationId: string, contactId: string, reason: string) {
+async function handOff(organizationId: string, conversationId: string, contactId: string, reason: string, summary = "") {
   await prisma.conversation.update({
     where: { id: conversationId },
     data: { aiEnabled: false, unreadCount: { increment: 1 }, status: "OPEN" },
   });
-  await prisma.note.create({ data: { organizationId, contactId, content: `🤖 IA transferiu a conversa: ${reason}` } });
+  await prisma.note.create({ data: { organizationId, contactId, content: `🤖 IA transferiu a conversa: ${reason}${summary ? `\nResumo: ${summary}` : ""}` } });
   publishRealtimeEvent({ type: "conversation.updated", organizationId, conversationId });
   publishRealtimeEvent({ type: "contact.updated", organizationId, contactId });
 }

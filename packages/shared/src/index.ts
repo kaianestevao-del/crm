@@ -199,6 +199,17 @@ export interface AiReplyJob {
   typingWaits?: number;
 }
 
+// AI follow-up: one delayed job after each AI reply (jobId = the reply's last message id). When it
+// fires it only sends if that message is still the conversation's latest — she didn't answer —
+// see followUpAt in packages/ai and apps/worker/src/ai/ai-reply-worker.ts.
+export const QUEUE_AI_FOLLOW_UPS = "ai-follow-ups";
+
+export interface AiFollowUpJob {
+  organizationId: string;
+  conversationId: string;
+  messageId: string;
+}
+
 // Funil (automação de fluxo): one job per step that has to happen later — a "wait" item, or the
 // "no reply in X" timer of a block waiting for an answer. `token` must still match the run's,
 // see FlowRun in the Prisma schema; see apps/worker/src/flows/flow-engine.ts.

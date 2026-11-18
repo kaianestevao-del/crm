@@ -14,7 +14,7 @@ import { createTranscribeAudioWorker } from "./queues/transcribe-audio-worker";
 import { createScheduledMessagesWorker } from "./queues/scheduled-messages-worker";
 import { createInboundCloudMessagesWorker } from "./queues/inbound-cloud-messages-worker";
 import { createCampaignDispatchWorker } from "./queues/campaign-dispatch-worker";
-import { createAiReplyWorker } from "./ai/ai-reply-worker";
+import { createAiFollowUpWorker, createAiReplyWorker } from "./ai/ai-reply-worker";
 import { createFlowStepsWorker } from "./flows/flow-runner";
 import { createDailyBackupWorker, scheduleDailyBackup } from "./backup/daily-backup-worker";
 
@@ -26,6 +26,7 @@ async function main() {
   createInboundCloudMessagesWorker();
   createCampaignDispatchWorker();
   createAiReplyWorker();
+  createAiFollowUpWorker();
   createFlowStepsWorker();
   createDailyBackupWorker();
   await scheduleDailyBackup();
