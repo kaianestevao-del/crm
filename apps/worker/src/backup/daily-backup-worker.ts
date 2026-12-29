@@ -2,6 +2,7 @@ import { execFile } from "child_process";
 import { promisify } from "util";
 import fs from "fs/promises";
 import { createReadStream, createWriteStream } from "fs";
+import os from "os";
 import path from "path";
 import zlib from "zlib";
 import { pipeline } from "stream/promises";
@@ -10,6 +11,7 @@ import { getPrismaClient, MessageDirection, MessageStatus, MessageType } from "@
 import { QUEUE_DAILY_BACKUP, MessageType as SharedMessageType } from "@crm/shared";
 import { createRedisClient } from "../redis";
 import { env } from "../env";
+import { pruneBackups } from "./prune";
 import { sendOutboundMessage } from "../baileys/session-manager";
 
 const execFileAsync = promisify(execFile);
@@ -22,14 +24,23 @@ async function dumpDatabase(): Promise<string> {
   const dir = path.join(env.UPLOADS_DIR, "backups");
   await fs.mkdir(dir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-  const sqlPath = path.join(dir, `backup-${stamp}.sql`);
-  const gzPath = `${sqlPath}.gz`;
+  // The uncompressed dump stays off the volume; only the finished .gz goes there.
+  const sqlPath = path.join(os.tmpdir(), `backup-${stamp}.sql`);
+  const gzPath = path.join(dir, `backup-${stamp}.sql.gz`);
 
-  await execFileAsync("pg_dump", [env.DATABASE_URL, "--no-owner", "--no-privileges", "-f", sqlPath]);
+  try {
+    await execFileAsync("pg_dump", [env.DATABASE_URL, "--no-owner", "--no-privileges", "-f", sqlPath]);
+    await pipeline(createReadStream(sqlPath), zlib.createGzip(), createWriteStream(gzPath));
+  } catch (err) {
+    // A truncated dump must not count as one of the backups kept.
+    await fs.unlink(gzPath).catch(() => {});
+    throw err;
+  } finally {
+    await fs.unlink(sqlPath).catch(() => {});
+  }
 
-  await pipeline(createReadStream(sqlPath), zlib.createGzip(), createWriteStream(gzPath));
-  await fs.unlink(sqlPath).catch(() => {});
-
+  // Only after a new dump is complete, so a failing backup never eats into the good ones.
+  await pruneBackups(dir).catch((err) => console.error("backup_prune_failed", err));
   return gzPath;
 }
 

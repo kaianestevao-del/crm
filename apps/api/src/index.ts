@@ -41,6 +41,8 @@ app.use(
     },
   }),
 );
+// The worker keeps database dumps in the same folder — they hold every patient's data, so never public.
+app.use("/uploads/backups", (_req, res) => res.sendStatus(404));
 app.use("/uploads", express.static(path.resolve(env.UPLOADS_DIR)));
 
 app.get("/health", (_req, res) => res.json({ ok: true }));
