@@ -31,8 +31,10 @@ async function loadMessage(auth: JwtPayload, contactId: string, text: string) {
   const contact = await prisma.contact.findFirst({ where: { id: contactId, organizationId: auth.organizationId } });
   if (!contact) throw new HttpError(404, "Contato não encontrado.");
 
+  // Archived sessions count, as in the Inbox: Meta's webhook can still deliver through a Cloud API
+  // session that was archived, and its conversations keep sending fine.
   const conversation = await prisma.conversation.findFirst({
-    where: { contactId, organizationId: auth.organizationId, whatsappSession: { status: "CONNECTED", archivedAt: null } },
+    where: { contactId, organizationId: auth.organizationId, whatsappSession: { status: "CONNECTED" } },
     orderBy: { lastMessageAt: "desc" },
     include: { whatsappSession: { select: { provider: true } } },
   });
