@@ -244,7 +244,13 @@ export type FlowAction =
   | { kind: "handoff"; note: string };
 
 export type FlowNode =
-  | { id: string; type: "trigger"; position: { x: number; y: number }; data: { keywords: string[] } }
+  | {
+      id: string;
+      type: "trigger";
+      position: { x: number; y: number };
+      // oncePerContact: a contact who already received this flow doesn't start it again.
+      data: { keywords: string[]; oncePerContact?: boolean };
+    }
   | {
       id: string;
       type: "message";

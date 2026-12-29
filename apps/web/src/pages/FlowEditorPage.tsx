@@ -141,6 +141,7 @@ function TriggerBlock({ data, selected }: NodeProps<Node<TriggerData, "trigger">
       ) : (
         <p className="text-gray-400">Clique para adicionar palavras-chave</p>
       )}
+      {data.oncePerContact && <p className="text-gray-500">Só uma vez por pessoa</p>}
       <OutputRow label="Então" handleId="next" />
     </BlockShell>
   );
@@ -917,10 +918,25 @@ export function FlowEditorPage() {
                 <textarea
                   rows={6}
                   value={selected.data.keywords.join("\n")}
-                  onChange={(e) => updateData(selected.id, { keywords: e.target.value.split("\n") })}
+                  onChange={(e) => updateData(selected.id, { ...selected.data, keywords: e.target.value.split("\n") })}
                   placeholder={"Quero participar do Desafio 7.0\nDesafio 7.0"}
                   className={inputClass}
                 />
+                <label className="flex items-start gap-2 text-sm text-gray-900">
+                  <input
+                    type="checkbox"
+                    className="mt-1"
+                    checked={!!selected.data.oncePerContact}
+                    onChange={(e) => updateData(selected.id, { ...selected.data, oncePerContact: e.target.checked })}
+                  />
+                  <span>
+                    Enviar só uma vez por pessoa
+                    <span className="block text-xs text-gray-500">
+                      Quem já recebeu por este fluxo não recebe de novo. Se ela pedir outra vez, a mensagem fica na Caixa de Entrada para
+                      você responder. Envios feitos à mão não contam.
+                    </span>
+                  </span>
+                </label>
               </div>
             )}
             {selected.type === "message" && <MessagePanel data={selected.data} onChange={(d) => updateData(selected.id, d)} />}

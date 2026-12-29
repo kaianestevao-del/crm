@@ -60,7 +60,12 @@ const actionSchema = z.discriminatedUnion("kind", [
 ]);
 
 const nodeSchema = z.discriminatedUnion("type", [
-  z.object({ id, type: z.literal("trigger"), position, data: z.object({ keywords: z.array(z.string().trim().max(200)).max(30) }) }),
+  z.object({
+    id,
+    type: z.literal("trigger"),
+    position,
+    data: z.object({ keywords: z.array(z.string().trim().max(200)).max(30), oncePerContact: z.boolean().optional() }),
+  }),
   z.object({
     id,
     type: z.literal("message"),

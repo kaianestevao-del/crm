@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import { Queue } from "bullmq";
-import { getPrismaClient, Message, FlowRunStatus } from "@crm/db";
+import { getPrismaClient, Message, FlowRunStatus, MessageStatus } from "@crm/db";
 import { QUEUE_FLOW_STEPS, FlowStepJob, FlowGraph, FlowNode, FlowItem } from "@crm/shared";
 import { findActivationKeyword } from "@crm/ai";
 import { createRedisClient } from "../redis";
@@ -108,6 +108,23 @@ async function saveAnswer(
   publishRealtimeEvent({ type: "contact.updated", organizationId: run.organizationId, contactId: run.contactId });
 }
 
+// Whether an earlier run already delivered this flow to the contact. With a file in the flow, the
+// file is what counts: if it failed, or the run stopped before it, she can still ask again.
+async function alreadyReceived(flowId: string, contactId: string, graph: FlowGraph) {
+  const runs = await prisma.flowRun.findMany({ where: { flowId, contactId }, select: { id: true } });
+  if (!runs.length) return false;
+  const hasFile = graph.nodes.some((n) => n.type === "message" && n.data.items.some((i) => i.kind === "media"));
+  const sent = await prisma.message.findFirst({
+    where: {
+      flowRunId: { in: runs.map((r) => r.id) },
+      status: { not: MessageStatus.FAILED },
+      ...(hasFile ? { mediaUrl: { not: null } } : {}),
+    },
+    select: { id: true },
+  });
+  return !!sent;
+}
+
 // Called for every live inbound message before the AI assistant. True means the message belongs
 // to a flow — the assistant must not answer it.
 export async function onInboundMessageForFlows(organizationId: string, conversationId: string, contactId: string, message: Message) {
@@ -153,6 +170,8 @@ export async function onInboundMessageForFlows(organizationId: string, conversat
   const trigger = graph.nodes.find((n) => n.type === "trigger");
   const first = trigger ? edgeTarget(graph, trigger.id, "next") : null;
   if (!first) return false;
+  // Her message just stays in the Inbox for the team, like any other.
+  if (trigger?.type === "trigger" && trigger.data.oncePerContact && (await alreadyReceived(flow.id, contactId, graph))) return false;
 
   const created = await prisma.flowRun.create({
     data: { flowId: flow.id, organizationId, conversationId, contactId, nodeId: first },
