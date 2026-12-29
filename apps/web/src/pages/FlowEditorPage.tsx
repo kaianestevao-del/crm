@@ -1,4 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import axios from "axios";
 import { Link, useParams } from "react-router-dom";
 import {
   ReactFlow,
@@ -45,6 +46,15 @@ interface StageOption {
 const UNIT_LABELS: Record<FlowWaitUnit, string> = { seconds: "seg", minutes: "min", hours: "h", days: "dias" };
 const SAVE_TO_LABELS = { name: "Nome do contato", objective: "Objetivo do contato", note: "Nota no contato", none: "Não salvar" };
 const MEDIA_LABELS = { IMAGE: "Imagem", VIDEO: "Vídeo", AUDIO: "Áudio", DOCUMENT: "Documento" };
+
+const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+
+function mediaTypeOf(file: File): keyof typeof MEDIA_LABELS {
+  if (file.type.startsWith("image/")) return "IMAGE";
+  if (file.type.startsWith("video/")) return "VIDEO";
+  if (file.type.startsWith("audio/")) return "AUDIO";
+  return "DOCUMENT";
+}
 
 function newId() {
   return crypto.randomUUID().slice(0, 8);
@@ -152,6 +162,7 @@ function itemPreview(item: FlowItem) {
     case "text":
       return item.text;
     case "media":
+      if (!item.url) return "⚠️ Falta anexar o arquivo";
       return `📎 ${MEDIA_LABELS[item.mediaType]}${item.caption ? ` · ${item.caption}` : ""}`;
     case "wait":
       return `⏱ Esperar ${item.amount} ${UNIT_LABELS[item.unit]}`;
@@ -255,14 +266,29 @@ function ItemEditor({
   onMove: (dir: -1 | 1) => void;
 }) {
   const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  // An upload takes a few seconds — when it ends, it must not undo what was edited meanwhile.
+  const latest = useRef({ item, onChange });
+  latest.current = { item, onChange };
 
   async function upload(file: File) {
     setUploading(true);
+    setUploadError(null);
     try {
       const form = new FormData();
       form.append("file", file);
       const res = await api.post("/flows/media", form);
-      if (item.kind === "media") onChange({ ...item, url: res.data.url, fileName: res.data.fileName });
+      const { item: current, onChange: change } = latest.current;
+      if (current.kind === "media") {
+        change({ ...current, mediaType: mediaTypeOf(file), url: res.data.url, fileName: res.data.fileName });
+      }
+    } catch (err) {
+      const status = axios.isAxiosError(err) ? err.response?.status : undefined;
+      setUploadError(
+        file.size > MAX_UPLOAD_BYTES
+          ? "O arquivo passa de 25 MB."
+          : `O arquivo não foi enviado (${status ? `erro ${status}` : "sem resposta do servidor"}). Escolha de novo.`,
+      );
     } finally {
       setUploading(false);
     }
@@ -399,8 +425,24 @@ function ItemEditor({
               </option>
             ))}
           </select>
-          <input type="file" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} className="block w-full text-xs" />
+          <input
+            type="file"
+            disabled={uploading}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              // Cleared so that picking the same file again, after a failure, uploads it again.
+              e.target.value = "";
+              if (file) upload(file);
+            }}
+            className="block w-full text-xs"
+          />
           {uploading && <p className="text-xs text-gray-500">Enviando arquivo...</p>}
+          {uploadError && (
+            <p role="alert" className="text-xs text-red-600">
+              {uploadError}
+            </p>
+          )}
+          {!item.url && !uploading && !uploadError && <p className="text-xs text-amber-700">Nenhum arquivo anexado ainda.</p>}
           {item.url && (
             <a
               href={item.url.startsWith("/") ? `${API_URL}${item.url}` : item.url}
@@ -767,6 +809,12 @@ export function FlowEditorPage() {
   }
 
   async function save(nextActive = active) {
+    const noFile = nodes.find((n) => n.type === "message" && n.data.items.some((i) => i.kind === "media" && !i.url));
+    if (noFile?.type === "message") {
+      setSelectedId(noFile.id);
+      setMessage({ ok: false, text: `Falta anexar o arquivo no bloco "${noFile.data.title || "Enviar mensagem"}".` });
+      return;
+    }
     setSaving(true);
     setMessage(null);
     try {
