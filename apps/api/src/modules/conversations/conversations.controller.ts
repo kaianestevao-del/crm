@@ -153,7 +153,7 @@ export async function listMessages(req: Request, res: Response) {
 // Appended to the text actually delivered over WhatsApp (never to what we store in our own
 // Message.content) so customers on a shared number know which attendant is writing —
 // unless the sender turned their signature off in their own settings.
-function withSignature(text: string | undefined | null, sender: { name: string; signatureEnabled: boolean; signatureName: string | null }): string {
+export function withSignature(text: string | undefined | null, sender: { name: string; signatureEnabled: boolean; signatureName: string | null }): string {
   if (!sender.signatureEnabled) return text ?? "";
   const suffix = `_- ${sender.signatureName || sender.name}_`;
   return text && text.trim().length > 0 ? `${text}\n\n${suffix}` : suffix;

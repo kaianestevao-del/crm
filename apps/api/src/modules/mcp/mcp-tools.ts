@@ -4,9 +4,11 @@ import { JwtPayload, PAYMENT_METHODS, PLAN_TYPES } from "@crm/shared";
 import { prisma } from "../../prisma";
 import { HttpError } from "../../utils/httpError";
 import { addContactTag, createContact, createContactNote, removeContactTag, updateContactName, updateContactObjective } from "../contacts/contacts.controller";
+import { sendMessage } from "../conversations/conversations.controller";
 import { getDashboardAverages, getDashboardSummary } from "../dashboard/dashboard.controller";
 import { addDealPayment, setContactDealStage } from "../pipelines/pipelines.controller";
 import { createTag } from "../tags/tags.controller";
+import { confirmMessage, prepareMessage } from "./mcp-send";
 import { aggregateTable, describeTables, OPERATORS, queryTable, TABLE_NAMES } from "./mcp-tables";
 
 interface Tool {
@@ -14,8 +16,10 @@ interface Tool {
   title: string;
   description: string;
   writes: boolean;
+  // Reaches the contact and can't be undone — AI apps are told so and should ask before running it.
+  sends?: boolean;
   inputSchema: object;
-  run: (auth: JwtPayload, args: unknown) => Promise<unknown>;
+  run: (auth: JwtPayload, args: unknown, keyId: string) => Promise<unknown>;
 }
 
 type Handler = (req: Request, res: Response) => Promise<unknown>;
@@ -93,6 +97,7 @@ async function ownedContact(auth: JwtPayload, id: string) {
 }
 
 const contactIdJson = str("id do contato (tabela Contact)");
+const messageSchema = contactSchema.extend({ texto: z.string().trim().min(1) });
 
 export const tools: Tool[] = [
   {
@@ -343,6 +348,39 @@ export const tools: Tool[] = [
           markActive: input.marcar_ativa,
         },
       });
+    },
+  },
+  {
+    name: "preparar_mensagem",
+    title: "Preparar mensagem",
+    description:
+      "Primeiro passo para enviar um WhatsApp. NÃO envia nada: devolve o destinatário, o texto_final como a pessoa vai receber e um codigo de confirmação. Mostre destinatário e texto_final ao usuário e espere a autorização dele.",
+    writes: true,
+    inputSchema: object({ contato_id: contactIdJson, texto: str("Texto da mensagem, sem assinatura (o CRM acrescenta, se estiver ligada)") }, ["contato_id", "texto"]),
+    run: (auth, args, keyId) => {
+      const { contato_id, texto } = messageSchema.parse(args);
+      return prepareMessage(auth, keyId, contato_id, texto);
+    },
+  },
+  {
+    name: "enviar_mensagem",
+    title: "Enviar mensagem de WhatsApp",
+    description:
+      "ENVIA um WhatsApp de verdade, sem como desfazer. Só chame depois que o usuário viu o texto_final de preparar_mensagem e respondeu autorizando este envio. Repita o mesmo contato_id e texto; o codigo vale para um único envio, por 30 minutos.",
+    writes: true,
+    sends: true,
+    inputSchema: object(
+      { contato_id: contactIdJson, texto: str("Exatamente o texto passado a preparar_mensagem"), codigo: str("codigo devolvido por preparar_mensagem") },
+      ["contato_id", "texto", "codigo"],
+    ),
+    run: async (auth, args, keyId) => {
+      const { contato_id, texto, codigo } = messageSchema.extend({ codigo: z.string().min(1) }).parse(args);
+      const conversationId = await confirmMessage(auth, keyId, contato_id, texto, codigo);
+      const { messages } = await call(sendMessage, auth, { params: { id: conversationId }, body: { text: texto } });
+      return {
+        mensagem_id: messages[0].id,
+        situacao: "Na fila de envio. Confira em ler_conversa: SENT = enviada, FAILED = o WhatsApp recusou. Não reenvie sem o usuário pedir.",
+      };
     },
   },
 ];

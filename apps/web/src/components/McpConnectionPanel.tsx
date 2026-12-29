@@ -159,8 +159,8 @@ export function McpConnectionPanel() {
             <span>
               Ler e alterar
               <span className="block text-xs text-gray-500">
-                Lê tudo e também cria e edita contatos, notas e abas, move etapas do Kanban e registra pagamentos. Não apaga
-                contatos nem envia mensagens.
+                Lê tudo e também cria e edita contatos, notas e abas, move etapas do Kanban e registra pagamentos. Também
+                envia WhatsApp: a IA é instruída a mostrar cada mensagem e esperar seu ok antes. Não apaga contatos.
               </span>
             </span>
           </label>

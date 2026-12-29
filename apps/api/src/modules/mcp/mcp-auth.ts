@@ -12,7 +12,7 @@ const KEY_PREFIX = "crm_mcp_";
 // arrive without an organizationId), nor a CRM login token be accepted by the MCP server.
 const TOKEN_SECRET = crypto.createHmac("sha256", env.JWT_SECRET).update("mcp-oauth").digest("hex");
 
-type TokenType = "client" | "code" | "access" | "refresh";
+type TokenType = "client" | "code" | "access" | "refresh" | "send";
 
 export function signToken(typ: TokenType, payload: object, expiresIn?: number): string {
   return jwt.sign({ ...payload, typ }, TOKEN_SECRET, {

@@ -46,7 +46,8 @@ Em **Conexão → MCP / API** o Owner/Admin copia o link do MCP e gera uma chave
 - **Link**: `PUBLIC_URL` + `/mcp`. A autenticação é por OAuth (abre uma tela do CRM que pede a chave) ou direto no cabeçalho `Authorization: Bearer <chave>`. A chave nunca vai na URL.
 - **Chave**: só o hash fica no banco (tabela `McpKey`); ela aparece uma única vez. Revogar corta o acesso na hora. A chave também para de valer se quem a criou deixar de ser Owner/Admin.
 - **Leitura**: todas as tabelas, sempre limitadas à própria organização. Senhas, tokens e chaves de API ficam de fora. Não há SQL livre, de propósito. Tabela nova no schema só aparece no MCP depois de entrar em `SCOPES` (`mcp-tables.ts`).
-- **Escrita** (só em chaves "Ler e alterar"): contatos, notas, abas, etapa do Kanban e pagamentos. Não apaga contatos nem envia mensagens.
+- **Escrita** (só em chaves "Ler e alterar"): contatos, notas, abas, etapa do Kanban, pagamentos e envio de WhatsApp. Não apaga contatos.
+- **Envio de mensagem** (`mcp-send.ts`): em dois passos. `preparar_mensagem` não envia, só devolve destinatário, texto final (com assinatura) e um código. `enviar_mensagem` exige esse código, que vale para um único envio, daquele texto, por 30 minutos. O servidor garante que houve uma prévia idêntica, mas **não tem como saber se o usuário autorizou**: isso depende da IA e da permissão do conector, que deve ficar em "sempre perguntar" para `enviar_mensagem`. Fora da janela de 24h o envio é recusado (precisa de template). Enviar desliga a IA de atendimento e para os fluxos naquela conversa, como na Caixa de Entrada.
 
 ## Aprovação de Templates pela Meta — regras não óbvias aprendidas na prática
 
