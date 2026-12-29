@@ -27,7 +27,7 @@ export function NewConversationModal({
     } catch (err: any) {
       const code = err?.response?.data?.error;
       if (code === "no_connected_whatsapp_session") {
-        setError("Nenhum número de WhatsApp conectado. Conecte um número em \"Conexão WhatsApp\" antes de iniciar uma conversa.");
+        setError("Nenhum número de WhatsApp conectado. Conecte um número em \"Conexão\" antes de iniciar uma conversa.");
       } else if (code === "invalid_phone_number") {
         setError("Número de telefone inválido.");
       } else {

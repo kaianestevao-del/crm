@@ -448,7 +448,7 @@ export function TemplatesPage() {
         id,
         message:
           code === "cloud_api_waba_not_configured"
-            ? "Salve o WABA ID e o token de acesso em Conexão WhatsApp antes de enviar."
+            ? "Salve o WABA ID e o token de acesso em Conexão → WhatsApp antes de enviar."
             : code === "no_cloud_api_session_connected"
               ? "Nenhuma conexão via API Oficial encontrada."
               : code?.startsWith("meta_template_submit_failed:")

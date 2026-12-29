@@ -24,6 +24,7 @@ import { templatesRouter } from "./modules/templates/templates.routes";
 import { campaignsRouter } from "./modules/campaigns/campaigns.routes";
 import { aiAssistantRouter } from "./modules/ai-assistant/ai-assistant.routes";
 import { flowsRouter } from "./modules/flows/flows.routes";
+import { mcpKeysRouter, mcpRouter } from "./modules/mcp/mcp.routes";
 
 const app = express();
 app.use(cors({ origin: env.CORS_ORIGIN }));
@@ -45,6 +46,11 @@ app.use("/uploads", express.static(path.resolve(env.UPLOADS_DIR)));
 app.get("/health", (_req, res) => res.json({ ok: true }));
 
 app.use("/webhooks", webhooksRouter);
+
+// MCP server for outside AIs + its OAuth screen — public paths with their own auth (McpKey).
+// Must come before scheduledMessagesRouter, which is mounted at "/" and requires a CRM login.
+app.use(mcpRouter);
+app.use("/mcp-keys", mcpKeysRouter);
 
 app.use("/auth", authRouter);
 app.use("/whatsapp-sessions", whatsappSessionsRouter);

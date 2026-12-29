@@ -14,7 +14,7 @@ const navItems: { to: string; label: string; icon: IconName; module?: ModuleKey;
   { to: "/kanban", label: "Kanban", icon: "columns", module: "kanban" },
   { to: "/funil", label: "Funil", icon: "flow", ownerOrAdminOnly: true },
   { to: "/autoatendimento", label: "Autoatendimento", icon: "bot", module: "autoatendimento" },
-  { to: "/whatsapp", label: "Conexão WhatsApp", icon: "phone", ownerOrAdminOnly: true },
+  { to: "/whatsapp", label: "Conexão", icon: "phone", ownerOrAdminOnly: true },
   { to: "/equipe", label: "Equipe", icon: "team", ownerOrAdminOnly: true },
   { to: "/configuracoes", label: "Configurações", icon: "settings", ownerOrAdminOnly: true },
   { to: "/links", label: "Links & Contatos", icon: "link" },

@@ -121,7 +121,7 @@ function CloudApiCredentialsForm({ sessionId, onClose }: { sessionId: string; on
   );
 }
 
-export function ConnectWhatsappPage() {
+export function WhatsappConnectionPanel() {
   const [sessions, setSessions] = useState<WhatsappSession[]>([]);
   const [newName, setNewName] = useState("");
   const [connectMethod, setConnectMethod] = useState<"qr" | "code" | "cloud">("qr");
@@ -231,8 +231,8 @@ export function ConnectWhatsappPage() {
   }
 
   return (
-    <div className="h-full overflow-y-auto bg-gray-50 p-6">
-      <h1 className="mb-1 text-lg font-semibold text-gray-900">Conexão com o WhatsApp</h1>
+    <div>
+      <h2 className="mb-1 text-base font-semibold text-gray-900">Conexão do WhatsApp</h2>
       <p className="mb-6 text-sm text-gray-500">
         Conecte um número de WhatsApp escaneando o QR Code, como no WhatsApp Web. Por padrão, cada organização tem
         apenas uma conexão ativa por vez.

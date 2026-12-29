@@ -11,7 +11,7 @@ import { DashboardPage } from "./pages/DashboardPage";
 import { FlowsPage } from "./pages/FlowsPage";
 import { FlowEditorPage } from "./pages/FlowEditorPage";
 import { KanbanPage } from "./pages/KanbanPage";
-import { ConnectWhatsappPage } from "./pages/ConnectWhatsappPage";
+import { ConnectionPage } from "./pages/ConnectionPage";
 import { AutoRepliesPage } from "./pages/AutoRepliesPage";
 import { TeamPage } from "./pages/TeamPage";
 import { SettingsPage } from "./pages/SettingsPage";
@@ -44,7 +44,7 @@ export function App() {
               <Route path="/autoatendimento" element={<AutoRepliesPage />} />
             </Route>
             <Route element={<RequireModule ownerOrAdminOnly />}>
-              <Route path="/whatsapp" element={<ConnectWhatsappPage />} />
+              <Route path="/whatsapp" element={<ConnectionPage />} />
               <Route path="/equipe" element={<TeamPage />} />
               <Route path="/configuracoes" element={<SettingsPage />} />
               <Route path="/templates" element={<TemplatesPage />} />

@@ -108,7 +108,7 @@ function describeFailure(raw: string): string {
     case "131063":
       return "A Meta passou a tratar este template como Marketing e o envio pela Marketing Messages API também falhou — confira se os termos da MM API foram aceitos.";
     case "190":
-      return "Token de acesso da Meta expirado — atualize em Conexão WhatsApp.";
+      return "Token de acesso da Meta expirado — atualize em Conexão → WhatsApp.";
     case "131056":
     case "130429":
       return "Limite de envio da Meta atingido — tente mais tarde.";

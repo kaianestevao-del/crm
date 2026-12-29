@@ -157,6 +157,7 @@ model Organization {
   scheduledMessages    ScheduledMessage[]
   messageTemplates     MessageTemplate[]
   campaigns            Campaign[]
+  mcpKeys              McpKey[]
 }
 
 model User {
@@ -176,6 +177,7 @@ model User {
   assignedDeals         Deal[]             @relation("AssignedAgent")
   sentMessages          Message[]          @relation("SentBy")
   scheduledMessages     ScheduledMessage[]
+  mcpKeys               McpKey[]
 }
 
 model Membership {
@@ -856,4 +858,28 @@ model FlowEvent {
   organizationId String
 
   @@index([flowId, kind])
+}
+
+// A key that lets an outside AI (Claude, ChatGPT, Muse...) reach this org's data through the MCP
+// server (apps/api/src/modules/mcp). Only the SHA-256 is stored — the key itself is shown once,
+// when it's created. Every MCP request looks this row up, so revoking cuts access immediately,
+// including for tokens already issued through the OAuth screen.
+model McpKey {
+  id         String    @id @default(cuid())
+  name       String
+  keyHash    String    @unique
+  // Last characters of the key, just so the owner can tell keys apart in the list.
+  keyHint    String
+  canWrite   Boolean   @default(false)
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  // The key acts as whoever created it, and stops working if they leave or lose OWNER/ADMIN.
+  createdByUserId String
+  createdByUser   User         @relation(fields: [createdByUserId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
 }

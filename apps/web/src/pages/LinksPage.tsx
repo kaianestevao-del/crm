@@ -281,7 +281,7 @@ export function LinksPage() {
             />
           ) : (
             <p className="rounded-xl border border-gray-200 bg-white p-4 text-sm text-gray-500">
-              Conecte um número em "Conexão WhatsApp" para gerar links.
+              Conecte um número em "Conexão" para gerar links.
             </p>
           )}
         </section>
