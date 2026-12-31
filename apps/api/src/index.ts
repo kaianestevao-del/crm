@@ -24,6 +24,7 @@ import { templatesRouter } from "./modules/templates/templates.routes";
 import { campaignsRouter } from "./modules/campaigns/campaigns.routes";
 import { aiAssistantRouter } from "./modules/ai-assistant/ai-assistant.routes";
 import { flowsRouter } from "./modules/flows/flows.routes";
+import { adEventsRouter } from "./modules/ad-events/ad-events.routes";
 import { mcpKeysRouter, mcpRouter } from "./modules/mcp/mcp.routes";
 
 const app = express();
@@ -53,6 +54,7 @@ app.use("/webhooks", webhooksRouter);
 // Must come before scheduledMessagesRouter, which is mounted at "/" and requires a CRM login.
 app.use(mcpRouter);
 app.use("/mcp-keys", mcpKeysRouter);
+app.use("/ad-events", adEventsRouter);
 
 app.use("/auth", authRouter);
 app.use("/whatsapp-sessions", whatsappSessionsRouter);

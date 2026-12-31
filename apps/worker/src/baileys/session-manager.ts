@@ -1,3 +1,4 @@
+import { CloudApiReferral, recordAdClick } from "../ads/ad-clicks";
 import path from "path";
 import fs from "fs/promises";
 import crypto from "crypto";
@@ -959,6 +960,7 @@ interface CloudApiMessage {
     phones?: { phone?: string; wa_id?: string }[];
   }[];
   location?: { latitude?: number; longitude?: number; name?: string; address?: string };
+  referral?: CloudApiReferral;
   // Meta's own explanation when it delivers `type: "unsupported"` — a codec/container it
   // couldn't process on its end, distinct from `statuses[].errors` (which is about *our*
   // outbound sends failing, already logged above as cloud_api_message_failed).
@@ -1062,6 +1064,17 @@ export async function processInboundCloudMessage(job: InboundCloudMessageJob) {
             : undefined,
       },
     ).catch((err) => console.error("process_inbound_cloud_message_failed", err));
+
+    if (m.referral) {
+      await recordAdClick({
+        organizationId: job.organizationId,
+        waJid: `${m.from}@s.whatsapp.net`,
+        waMessageId: m.id,
+        clickedAt: new Date(Number(m.timestamp) * 1000),
+        wabaId: session.cloudApiWabaId,
+        referral: m.referral,
+      }).catch((err) => console.error("record_ad_click_failed", err));
+    }
   }
 }
 

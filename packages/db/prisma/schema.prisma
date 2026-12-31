@@ -139,6 +139,16 @@ model Organization {
   aiStageQualifyingId  String?
   aiStageNegotiationId String?
 
+  // Avisos para a Meta (aba Conexão → Anúncios): which leads that came from a click-to-WhatsApp
+  // ad qualified and bought. Off until the owner turns it on; only what happens after
+  // adEventsEnabledAt is ever sent. The dataset is the one Meta ties to the WhatsApp account.
+  adEventsEnabled          Boolean   @default(false)
+  adEventsEnabledAt        DateTime?
+  adEventsDatasetId        String?
+  adEventsQualifiedStageId String?
+
+  adClicks             AdClick[]
+  adEvents             AdEvent[]
   aiPlans              AiPlan[]
   aiLinks              AiLink[]
   aiKeywords           AiKeyword[]
@@ -266,6 +276,8 @@ model Contact {
   tags               ContactTag[]
   whatsappLabels     ContactWhatsappLabel[]
   campaignRecipients CampaignRecipient[]
+  adClicks           AdClick[]
+  adEvents           AdEvent[]
 
   @@unique([organizationId, waJid])
   @@index([organizationId])
@@ -882,4 +894,62 @@ model McpKey {
   createdByUser   User         @relation(fields: [createdByUserId], references: [id], onDelete: Cascade)
 
   @@index([organizationId])
+}
+
+// A message that arrived from a click-to-WhatsApp ad (the webhook's `referral` object). Meta
+// only sends this on the message born from the click, so it can't be recovered later.
+model AdClick {
+  id          String   @id @default(cuid())
+  waMessageId String
+  // Meta's id for this click — what lets an event be matched back to the ad. Can be missing.
+  ctwaClid    String?
+  adId        String?
+  headline    String?
+  sourceUrl   String?
+  wabaId      String?
+  clickedAt   DateTime
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contactId      String
+  contact        Contact      @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  events         AdEvent[]
+
+  @@unique([organizationId, waMessageId])
+  @@index([organizationId, clickedAt])
+  @@index([contactId])
+}
+
+enum AdEventStatus {
+  PENDING
+  SENDING
+  SENT
+  FAILED
+}
+
+// One notice to Meta. The unique key is the "once per person" rule: moving a card back and
+// forth, or a renewal, never sends the same event again.
+model AdEvent {
+  id        String        @id @default(cuid())
+  eventName String // LeadSubmitted | QualifiedLead | Purchase
+  eventTime DateTime
+  value     Float?
+  paymentId String? // Purchase only: re-checked right before sending
+  status    AdEventStatus @default(PENDING)
+  attempts  Int           @default(0)
+  sendAfter DateTime      @default(now())
+  sentAt    DateTime?
+  error     String?
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contactId      String
+  contact        Contact      @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  adClickId      String
+  adClick        AdClick      @relation(fields: [adClickId], references: [id], onDelete: Cascade)
+
+  @@unique([contactId, eventName])
+  @@index([organizationId, status])
 }

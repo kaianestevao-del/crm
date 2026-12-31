@@ -45,6 +45,8 @@ const SCOPES: Record<string, (organizationId: string) => Where> = {
   Flow: direct,
   FlowRun: direct,
   FlowEvent: direct,
+  AdClick: direct,
+  AdEvent: direct,
 };
 
 // Passwords, API keys and WhatsApp credentials: not readable, filterable or sortable (a filter

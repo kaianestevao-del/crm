@@ -1,9 +1,11 @@
 import { useState } from "react";
+import { AdEventsPanel } from "../components/AdEventsPanel";
 import { McpConnectionPanel } from "../components/McpConnectionPanel";
 import { WhatsappConnectionPanel } from "../components/WhatsappConnectionPanel";
 
 const tabs = [
   { key: "whatsapp", label: "WhatsApp" },
+  { key: "ads", label: "Anúncios" },
   { key: "mcp", label: "MCP / API" },
 ] as const;
 
@@ -28,7 +30,9 @@ export function ConnectionPage() {
           </button>
         ))}
       </div>
-      {tab === "whatsapp" ? <WhatsappConnectionPanel /> : <McpConnectionPanel />}
+      {tab === "whatsapp" && <WhatsappConnectionPanel />}
+      {tab === "ads" && <AdEventsPanel />}
+      {tab === "mcp" && <McpConnectionPanel />}
     </div>
   );
 }

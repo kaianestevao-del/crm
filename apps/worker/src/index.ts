@@ -17,6 +17,7 @@ import { createCampaignDispatchWorker } from "./queues/campaign-dispatch-worker"
 import { createAiFollowUpWorker, createAiReplyWorker } from "./ai/ai-reply-worker";
 import { createFlowStepsWorker } from "./flows/flow-runner";
 import { createDailyBackupWorker, scheduleDailyBackup } from "./backup/daily-backup-worker";
+import { createAdEventsWorker, scheduleAdEvents } from "./ads/ad-events-worker";
 
 async function main() {
   createSessionCommandsWorker();
@@ -30,6 +31,8 @@ async function main() {
   createFlowStepsWorker();
   createDailyBackupWorker();
   await scheduleDailyBackup();
+  createAdEventsWorker();
+  await scheduleAdEvents();
 
   await startAllPersistedSessions();
 

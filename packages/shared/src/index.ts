@@ -439,3 +439,37 @@ export interface JwtPayload {
   organizationId: string;
   role: Role;
 }
+
+// Avisos para a Meta: sweeps the CRM once a minute for leads from ads that moved forward.
+export const QUEUE_AD_EVENTS = "ad-events";
+
+export const AD_EVENT_LABELS = {
+  LeadSubmitted: "Chegou pelo anúncio",
+  QualifiedLead: "Qualificada",
+  Purchase: "Primeira compra",
+} as const;
+// Error of an event that may or may not have reached Meta. Never resent, not even by hand: Meta
+// doesn't deduplicate these, so a repeat could count a sale twice.
+export const AD_EVENT_UNCONFIRMED = "Sem confirmação: não dá para saber se a Meta recebeu.";
+export type AdEventName = keyof typeof AD_EVENT_LABELS;
+
+// Payments entered after the fact only carry a date (saved as noon), so one made on the same
+// day as the click can look earlier than it. Comparing by day, in Brasília, avoids that.
+export function brasiliaDayStart(date: Date): Date {
+  const offset = 3 * 60 * 60 * 1000;
+  const local = new Date(date.getTime() - offset);
+  local.setUTCHours(0, 0, 0, 0);
+  return new Date(local.getTime() + offset);
+}
+
+// The purchase an ad can take credit for: the person's first payment ever, made from the day of
+// the click on. Someone who had already paid before is an existing patient — null, so renewals
+// never count. `existingCustomer` tells the two "no purchase" cases apart.
+export function firstPurchaseAfterClick<P extends { value: number; paidAt: Date }>(
+  payments: P[],
+  firstClickAt: Date,
+): { purchase: P | null; existingCustomer: boolean } {
+  const paid = payments.filter((p) => p.value > 0).sort((a, b) => a.paidAt.getTime() - b.paidAt.getTime());
+  const existingCustomer = paid.length > 0 && paid[0].paidAt < brasiliaDayStart(firstClickAt);
+  return { purchase: existingCustomer ? null : (paid[0] ?? null), existingCustomer };
+}
